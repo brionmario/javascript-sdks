@@ -13,7 +13,7 @@
 // added as a dependent also gets a line saying which released SDK pulled it in.
 //
 // Usage: node scripts/release-notes.js <release.json> <out-dir>
-//   <release.json> is the plan with versions, as written by the release workflow's bump step.
+//   <release.json> is the plan with versions, as written by scripts/release-pr.js.
 // Runs before the SDKs are tagged, against the branch being released (GITHUB_REF_NAME). Writes the
 // GitHub release body to <out-dir>/<dir>.md and adds the same notes, under a `## <version>`
 // heading, to the top of packages/<dir>/CHANGELOG.md. Needs `gh`, authenticated through GH_TOKEN,

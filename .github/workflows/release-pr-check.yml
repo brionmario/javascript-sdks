@@ -1,0 +1,105 @@
+# Guards the release pull request flow (see release.yml).
+#
+#   versions        Only a release pull request (`release/<base>` from this repository) may change an SDK's
+#                   version or CHANGELOG.md. Anything else would be published on merge without a release
+#                   pull request.
+#   major-approval  A release pull request that contains a major release needs two approvals.
+#
+# Uses:
+#   OS: ubuntu-latest
+
+name: "🔎 Release Check"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  versions:
+    name: "🔒 Versions Change Only in a Release"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip for merge queue
+        if: github.event_name == 'merge_group'
+        run: echo "Checked on the pull request."
+
+      - name: 📥 Checkout Code
+        if: github.event_name != 'merge_group'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 🔒 Check Versions and CHANGELOGs
+        if: github.event_name != 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$SAME_REPO" = "true" ] && [ "$HEAD_REF" = "release/$BASE_REF" ]; then
+            echo "Release pull request: versions may change."
+            exit 0
+          fi
+
+          changed=()
+          for file in $(git diff --name-only "$BASE_SHA" HEAD -- 'packages/*/package.json' 'packages/*/CHANGELOG.md'); do
+            case "$file" in
+              */CHANGELOG.md) changed+=("$file") ;;
+              */package.json)
+                before=$(git show "$BASE_SHA:$file" 2>/dev/null | jq -r '.version // empty' || true)
+                after=$(jq -r '.version // empty' "$file" 2>/dev/null || true)
+                [ -n "$before" ] && [ "$before" != "$after" ] && changed+=("$file ($before → $after)")
+                ;;
+            esac
+          done
+
+          if [ "${#changed[@]}" -gt 0 ]; then
+            printf '❌ Versions and CHANGELOGs are changed only by the release pull request:\n'
+            printf '  - %s\n' "${changed[@]}"
+            echo "Label this pull request instead (Type/Bug, Type/Improvement, Type/New Feature, breaking change); the release pull request picks the version."
+            exit 1
+          fi
+          echo "No versions or CHANGELOGs changed."
+
+  major-approval:
+    name: "⚠️ Major Release Needs Two Approvals"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check approvals
+        if: github.event_name != 'merge_group'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const isRelease = pr.head.repo?.full_name === `${context.repo.owner}/${context.repo.repo}`
+              && pr.head.ref === `release/${pr.base.ref}`;
+            if (!isRelease || !pr.title.includes('major')) {
+              core.info('Not a major release pull request.');
+              return;
+            }
+
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+            });
+            const latest = new Map();
+            for (const review of reviews) {
+              if (review.user && review.state !== 'COMMENTED') latest.set(review.user.login, review.state);
+            }
+            const approvals = [...latest.values()].filter((state) => state === 'APPROVED').length;
+            if (approvals < 2) {
+              core.setFailed(`This release contains a major version. It has ${approvals} approval(s) and needs 2.`);
+            } else {
+              core.info(`Major release approved by ${approvals} reviewers.`);
+            }
