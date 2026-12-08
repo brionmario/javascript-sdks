@@ -1,3 +1,12 @@
+## 1.31.1
+
+### ✨ Improvements
+
+- Point each SDK README to its playground and add playground banners by @brionmario in
+  https://github.com/thunder-id/javascript-sdks/pull/211
+
+**Full Changelog**: https://github.com/thunder-id/javascript-sdks/compare/sdk/browser/v1.31.0...sdk/browser/v1.31.1
+
 ## 1.31.0
 
 ### ✨ Improvements
